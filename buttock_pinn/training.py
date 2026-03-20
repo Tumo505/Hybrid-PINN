@@ -25,6 +25,7 @@ class SequenceBatch:
     target: torch.Tensor
     features: torch.Tensor
     sample_scale: torch.Tensor
+    loss_weight: torch.Tensor
     curve_ids: list[str]
 
 
@@ -53,6 +54,7 @@ class CurveDataset(Dataset):
             "target": self.payload["target"][payload_index].astype(np.float32),
             "features": self.payload["features"][payload_index].astype(np.float32),
             "sample_scale": np.float32(self.payload["sample_scale"][payload_index]),
+            "loss_weight": np.float32(self.payload["loss_weight"][payload_index]),
         }
 
 
@@ -73,6 +75,7 @@ class ArrayDataset(Dataset):
             "target": self.payload["target"][index].astype(np.float32),
             "features": self.payload["features"][index].astype(np.float32),
             "sample_scale": np.float32(self.payload["sample_scale"][index]),
+            "loss_weight": np.float32(self.payload["loss_weight"][index]),
         }
 
 
@@ -85,6 +88,7 @@ def _collate(batch: list[dict[str, Any]]) -> SequenceBatch:
         target=torch.tensor(np.stack([item["target"] for item in batch]), dtype=torch.float32),
         features=torch.tensor(np.stack([item["features"] for item in batch]), dtype=torch.float32),
         sample_scale=torch.tensor(np.asarray([item["sample_scale"] for item in batch]), dtype=torch.float32),
+        loss_weight=torch.tensor(np.asarray([item["loss_weight"] for item in batch]), dtype=torch.float32),
         curve_ids=[str(item["curve_id"]) for item in batch],
     )
 
@@ -161,6 +165,25 @@ def _scale_payload(payload: dict[str, np.ndarray], scalers: dict[str, Any]) -> d
     return scaled
 
 
+def _attach_loss_weights(payload: dict[str, np.ndarray], metadata: pd.DataFrame, config: dict[str, Any]) -> dict[str, np.ndarray]:
+    power = float(config["training"]["high_strain_loss_power"])
+    curve_ids = [str(item) for item in payload["curve_ids"]]
+    lookup = metadata.set_index("curve_id")
+    peak_strains = []
+    for curve_id in curve_ids:
+        if curve_id in lookup.index:
+            peak_strains.append(float(lookup.loc[curve_id, "peak_strain"]))
+        else:
+            peak_strains.append(0.0)
+    peak_strains_arr = np.asarray(peak_strains, dtype=np.float32)
+    max_peak = max(float(np.max(peak_strains_arr)), 1e-6)
+    normalized = np.clip(peak_strains_arr / max_peak, 0.0, 1.0)
+    loss_weight = 1.0 + np.power(normalized, power)
+    enriched = dict(payload)
+    enriched["loss_weight"] = loss_weight.astype(np.float32)
+    return enriched
+
+
 def _run_epoch(
     model: HybridPINN,
     loader: DataLoader,
@@ -186,6 +209,7 @@ def _run_epoch(
         target = batch.target.to(device, non_blocking=True)
         features = batch.features.to(device, non_blocking=True)
         sample_scale = batch.sample_scale.to(device, non_blocking=True).unsqueeze(1)
+        loss_weight = batch.loss_weight.to(device, non_blocking=True).unsqueeze(1)
 
         output = model(
             times=times,
@@ -198,9 +222,10 @@ def _run_epoch(
         correction = output["correction"]
         residual = (prediction - target) / sample_scale
         ramp_weight = 1.0 + torch.abs(strain_rate) / (torch.amax(torch.abs(strain_rate), dim=1, keepdim=True) + 1e-6)
-        data_term = (residual.pow(2) * ramp_weight).mean()
-        phys_term = (correction / sample_scale).pow(2).mean()
-        smooth_term = ((correction[:, 1:] - correction[:, :-1]) / sample_scale).pow(2).mean()
+        weighted_ramp = ramp_weight * loss_weight
+        data_term = (residual.pow(2) * weighted_ramp).mean()
+        phys_term = ((correction / sample_scale).pow(2) * loss_weight).mean()
+        smooth_term = (((correction[:, 1:] - correction[:, :-1]) / sample_scale).pow(2) * loss_weight).mean()
         loss = data_term + correction_penalty * phys_term + smoothness_penalty * smooth_term
 
         if train_mode:
@@ -326,6 +351,7 @@ def train_hybrid_model(config: dict[str, Any]) -> dict[str, Path]:
 
     real_payload, metadata_df, manifest = load_processed_dataset(processed_dir)
     real_payload = _attach_real_baseline_predictions(real_payload, metadata_df, baseline_dir)
+    real_payload = _attach_loss_weights(real_payload, metadata_df, config)
     scalers = _compute_scalers(real_payload, metadata_df)
     scaled_real_payload = _scale_payload(real_payload, scalers)
 
@@ -335,6 +361,8 @@ def train_hybrid_model(config: dict[str, Any]) -> dict[str, Path]:
         synthetic_payload = {key: synthetic_npz[key] for key in synthetic_npz.files}
         if "baseline_prediction" not in synthetic_payload:
             synthetic_payload["baseline_prediction"] = synthetic_payload["target"].copy()
+        synthetic_metadata = pd.read_csv(synthetic_dir / "metadata.csv")
+        synthetic_payload = _attach_loss_weights(synthetic_payload, synthetic_metadata, config)
         synthetic_payload = _scale_payload(synthetic_payload, scalers)
 
     feature_dim = scaled_real_payload["features"].shape[1]

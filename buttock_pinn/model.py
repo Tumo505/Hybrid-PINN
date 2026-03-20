@@ -46,7 +46,7 @@ class HybridPINN(nn.Module):
             ],
             dim=-1,
         )
-        residual_scale = 0.35 * torch.sigmoid(self.residual_scale_head(latent))
+        residual_scale = 0.5 * torch.sigmoid(self.residual_scale_head(latent))
         correction = residual_scale * torch.tanh(self.correction_net(sequence_input).squeeze(-1))
         prediction = baseline_prediction + correction
         return {
