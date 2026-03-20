@@ -4,6 +4,7 @@ This project turns the raw buttock adipose tissue Excel workbooks into a reprodu
 
 - experimental data ingestion and quality control
 - classical nonlinear viscoelastic baseline fitting
+- feature-conditioned classical baseline prediction for held-out curves
 - physics-consistent synthetic data generation
 - baseline-informed hybrid physics-informed neural network training on CUDA
 - comparative evaluation and report plots

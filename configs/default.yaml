@@ -27,6 +27,13 @@ baseline:
     - 50.0
   max_nfev: 300
   plot_examples: 6
+  conditioning_feature_columns:
+    - nominal_level
+    - peak_strain
+    - time_to_95_strain
+    - total_time
+  conditioning_k: 3
+  conditioning_power: 2.0
 
 synthetic:
   num_curves: 180
