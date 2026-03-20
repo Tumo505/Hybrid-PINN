@@ -1,0 +1,55 @@
+paths:
+  raw_dir: "."
+  output_dir: "outputs"
+
+seed: 42
+
+data:
+  thickness_mm: 12.5
+  area_mm2: null
+  time_scale: 1.0
+  resample_points: 512
+  target_field: "force"
+  feature_columns:
+    - nominal_level
+    - rate_code
+    - replicate
+    - peak_strain
+    - time_to_95_strain
+    - total_time
+
+baseline:
+  n_branches: 3
+  initial_alpha: 7.5
+  initial_taus:
+    - 0.5
+    - 5.0
+    - 50.0
+  max_nfev: 300
+  plot_examples: 6
+
+synthetic:
+  num_curves: 180
+  noise_fraction: 0.02
+  target_strain_jitter: 0.12
+  total_time_jitter: 0.08
+  ramp_time_fraction_range:
+    - 0.002
+    - 0.02
+
+training:
+  hidden_size: 48
+  correction_hidden: 32
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  batch_size: 8
+  pretrain_epochs: 40
+  finetune_epochs: 80
+  param_penalty: 0.1
+  correction_penalty: 0.01
+  smoothness_penalty: 0.005
+  validation_interval: 5
+  device: "cuda"
+
+evaluation:
+  plot_max_curves: 6

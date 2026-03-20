@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "buttock-pinn"
+version = "0.1.0"
+description = "Hybrid constitutive modeling pipeline for buttock adipose tissue viscoelasticity."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+  "numpy>=2.3",
+  "pandas>=2.2",
+  "scipy>=1.16",
+  "matplotlib>=3.10",
+  "scikit-learn>=1.6",
+  "torch>=2.10",
+  "PyYAML>=6.0",
+  "openpyxl>=3.1",
+]
+
+[project.scripts]
+buttock-pinn = "buttock_pinn.cli:main"
+
+[tool.setuptools]
+packages = ["buttock_pinn"]
