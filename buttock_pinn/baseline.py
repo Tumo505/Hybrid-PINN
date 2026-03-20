@@ -213,6 +213,7 @@ def _conditioned_baseline(
 
     metric_rows: list[dict[str, Any]] = []
     param_rows: list[dict[str, Any]] = []
+    prediction_rows: list[dict[str, Any]] = []
     plots_dir = ensure_dir(conditioned_dir / "plots")
     plotted = 0
     plot_limit = int(config["baseline"]["plot_examples"])
@@ -263,6 +264,7 @@ def _conditioned_baseline(
             }
         )
         param_rows.append(_params_to_row(curve_id, predicted_params))
+        prediction_rows.append({"curve_id": curve_id, "prediction": prediction.astype(np.float32)})
 
         if row.split in {"val", "test"} and plotted < plot_limit:
             _plot_curve_fit(plots_dir / f"{curve_id}.png", times, target, prediction, curve_id, "Conditioned Baseline")
@@ -272,8 +274,14 @@ def _conditioned_baseline(
     params_out_df = pd.DataFrame(param_rows)
     metrics_path = conditioned_dir / "conditioned_metrics.csv"
     params_path = conditioned_dir / "conditioned_params.csv"
+    predictions_path = conditioned_dir / "conditioned_predictions.npz"
     metrics_df.to_csv(metrics_path, index=False)
     params_out_df.to_csv(params_path, index=False)
+    np.savez_compressed(
+        predictions_path,
+        curve_ids=np.asarray([row["curve_id"] for row in prediction_rows]),
+        prediction=np.stack([row["prediction"] for row in prediction_rows]),
+    )
 
     split_summary = {}
     for split_name in ["train", "val", "test"]:
@@ -299,6 +307,7 @@ def _conditioned_baseline(
         "params": params_path,
         "metrics": metrics_path,
         "summary": summary_path,
+        "predictions": predictions_path,
     }
 
 
@@ -317,12 +326,14 @@ def fit_baseline_models(config: dict[str, Any]) -> dict[str, Path]:
 
     param_rows: list[dict[str, Any]] = []
     metric_rows: list[dict[str, Any]] = []
+    direct_predictions: list[np.ndarray] = []
     plot_limit = int(config["baseline"]["plot_examples"])
 
     for index, curve_id in enumerate(curve_ids):
         params, metrics, prediction = fit_curve(times[index], strain[index], target[index], config)
         param_rows.append(_params_to_row(curve_id, params))
         metric_rows.append({"curve_id": curve_id, **metrics})
+        direct_predictions.append(prediction.astype(np.float32))
         if index < plot_limit:
             _plot_curve_fit(plots_dir / f"{curve_id}.png", times[index], target[index], prediction, curve_id, "Baseline Fit")
 
@@ -333,9 +344,15 @@ def fit_baseline_models(config: dict[str, Any]) -> dict[str, Path]:
     params_path = baseline_dir / "baseline_params.csv"
     metrics_path = baseline_dir / "baseline_metrics.csv"
     merged_path = baseline_dir / "baseline_summary.csv"
+    direct_predictions_path = baseline_dir / "baseline_predictions.npz"
     params_df.to_csv(params_path, index=False)
     metrics_df.to_csv(metrics_path, index=False)
     merged.to_csv(merged_path, index=False)
+    np.savez_compressed(
+        direct_predictions_path,
+        curve_ids=np.asarray(curve_ids),
+        prediction=np.stack(direct_predictions),
+    )
 
     direct_summary = {
         "target_field": manifest["target_field"],
@@ -360,7 +377,9 @@ def fit_baseline_models(config: dict[str, Any]) -> dict[str, Path]:
         "metrics": metrics_path,
         "summary": direct_summary_path,
         "merged": merged_path,
+        "predictions": direct_predictions_path,
         "conditioned_params": conditioned_paths["params"],
         "conditioned_metrics": conditioned_paths["metrics"],
         "conditioned_summary": conditioned_paths["summary"],
+        "conditioned_predictions": conditioned_paths["predictions"],
     }
