@@ -43,12 +43,13 @@ training:
   learning_rate: 0.001
   weight_decay: 0.0001
   batch_size: 8
-  pretrain_epochs: 40
-  finetune_epochs: 80
-  param_penalty: 0.1
+  pretrain_epochs: 8
+  finetune_epochs: 24
+  param_penalty: 0.02
   correction_penalty: 0.01
   smoothness_penalty: 0.005
-  validation_interval: 5
+  validation_interval: 1
+  early_stopping_patience: 12
   device: "cuda"
 
 evaluation:
